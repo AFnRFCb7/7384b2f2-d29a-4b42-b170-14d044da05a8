@@ -1,13 +1,17 @@
 {
-    inputs = { sequential.url = "github:AFnRFCb7/404a4e0b-3126-4dcc-a59b-5590bc5917f6" ; } ;
+    inputs =
+        {
+            sequential.url = "github:AFnRFCb7/404a4e0b-3126-4dcc-a59b-5590bc5917f6" ;
+            write-shell-json-application.url = "github:AFnRFCb7/75785aa4-b09d-4224-92b3-f4ac9616efa2" ;
+        } ;
     outputs =
-        { self , sequential } :
+        { self , sequential , write-shell-json-application } :
             {
                 lib =
                     { input ? x : x , output ? x : x } :
                         let
                             check =
-                                system : runNixOSTest : { remote , scratch , target } @arguments : { expected , ignore , success , origin-setup , work-setup } :
+                                system : runNixOSTest : { remote , scratch , target } @arguments : { expected , message , success , origin-setup , work-setup } :
                                     runNixOSTest
                                         {
                                             name = "check" ;
@@ -40,8 +44,15 @@
                                                                                             git remote add "${ remote }" "$ORIGIN"
                                                                                             ${ pkgs.writeShellApplication { name = "setup" ; runtimeInputs = [ pkgs.coreutils pkgs.git ] ; text = work-setup ; } }/bin/setup
                                                                                             git config alias.scratch "!${ config.scratch arguments }/bin/scratch"
-                                                                                            git config core.editor "sh -c 'echo test commit > \"$1\"' --"
+                                                                                            git config core.editor "sh -c 'cat ${ builtins.toFile "message" ( builtins.toString message ) }' --"
                                                                                             git scratch
+                                                                                            EXPECTED_COMMIT_MESSAGE="$( cat ${ builtins.toFile "message" ( builtins.toString message ) } )"
+                                                                                            OBSERVED_COMMIT_MESSAGE="$( git log -1 --format=%B )"
+                                                                                            if [[ "$EXPECTED_COMMIT_MESSAGE" != "$OBSERVED_COMMIT_MESSAGE" ]]
+                                                                                            then
+                                                                                                echo wrong message >&2
+                                                                                                exit 9
+                                                                                            fi
                                                                                             BRANCH="$( git rev-parse --abbrev-ref HEAD )"
                                                                                             if [[ "$BRANCH" != "${ expected }" ]]
                                                                                             then
@@ -64,7 +75,7 @@
                                             testScript =
                                                 ''
                                                     client.wait_for_unit("multi-user.target")
-                                                    client.${ if success then "succeed" else "failure" }("scratch")
+                                                    client.${ if success then "succeed" else "fail" }("scratch")
                                                 '' ;
                                         } ;
                             implementation =
@@ -76,9 +87,10 @@
                                                 {
                                                     config.scratch =
                                                         { remote , scratch , target } :
-                                                            pkgs.writeShellApplication
+                                                            config.write-shell-json-application
                                                                 {
                                                                     name = "scratch" ;
+                                                                    output = true ;
                                                                     runtimeInputs = [ config.sequential.packages.use pkgs.coreutils pkgs.git ] ;
                                                                     text =
                                                                         ''
@@ -99,7 +111,7 @@
                                                                             git rebase "${ remote }/${ target }"
                                                                         '' ;
                                                                 } ;
-                                                    imports  = [ ( sequential.lib { } ).implementation ] ;
+                                                    imports  = [ ( sequential.lib { } ).implementation ( write-shell-json-application.lib { } ).implementation ] ;
                                                     options.scratch = lib.mkOption { type = lib.types.functionTo lib.types.package ; } ;
                                                 } ;
                             in
@@ -121,8 +133,9 @@
                                                             ''
                                                                 git fetch origin main
                                                                 git switch --create work origin/main
+                                                                echo 136 > 161
                                                             '' ;
-                                                        in check system runNixOSTest { remote = "origin" ; scratch = "scratch/" ; target = "main" ; } { expected = "scratch/0000000000000000" ;  origin-setup = origin-setup ; success = true ; work-setup = work-setup ; } ;
+                                                        in check system runNixOSTest { remote = "origin" ; scratch = "scratch/" ; target = "main" ; } { expected = "scratch/0000000000000000" ; message = 109 ; origin-setup = origin-setup ; success = true ; work-setup = work-setup ; } ;
                                                 no-fast-forward =
                                                     let
                                                         origin-setup =
@@ -139,7 +152,7 @@
                                                                 git add 154
                                                                 git commit -m "conflict"
                                                             '' ;
-                                                        in check system runNixOSTest { remote = "origin" ; scratch = "scratch/" ; target = "main" ; } { expected = "scratch/0000000000000000" ; origin-setup = origin-setup ; success = false ; work-setup = work-setup ; } ;
+                                                        in check system runNixOSTest { remote = "origin" ; scratch = "scratch/" ; target = "main" ; } { expected = "scratch/0000000000000000" ; message = 176 ; origin-setup = origin-setup ; success = false ; work-setup = work-setup ; } ;
                                             } ;
                                     implementation = output implementation ;
                                 } ;
